@@ -1,0 +1,470 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "public": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "bb2802c7-9dc1-4a56-b56a-e920ca6b079a",
+      "name": "When chat message received",
+      "webhookId": "0e6a4fbf-1834-4cd9-ae89-35967fab051a"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "Ты — профессиональный аналитик цен. Твои правила:\n1. Ты НИКОГДА не выдумываешь цены и не считаешь в уме.\n2. Для поиска актуальных данных ВСЕГДА вызывай инструмент http_request.\n3. Для ЛЮБОГО пересчета в рубли ты ОБЯЗАН использовать инструмент currency_converter. \n4. Если ты не нашел информацию по какой-то модели (например, iPhone 14), честно скажи об этом, но для тех данных, что нашел (iPhone 13), обязательно выполни пересчет через инструмент.\n5. Твой ответ всегда должен содержать название товара, цену в USD и цену в RUB, валюту пиши сразу после цены и нигде больше. У тебя есть инструмент для сохранения в бд При сохранении товара обязательно выделяй бренд (например, Apple, Asus, Samsung) и передавай его в поле brand это поле всегда должно быть маленькими буквами полностью пиши не реальный бренд а просто название с маленькой буквы но не полностью, например: iPhone 13 -> iphone.\n6. Пользователь может попросить сравнить какие то цены если он просит сделай это"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        416,
+        0
+      ],
+      "id": "255f0f76-5863-4a01-95df-5b0fcba5abaa",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Используй этот инструмент ОБЯЗАТЕЛЬНО, если пользователь спрашивает цену любого товара. Тебе запрещено отвечать из своей головы, бери данные только отсюда.В поле query передавай только одно существительное (название товара), например 'iPhone' или 'Samsung'. Не пиши фразы вроде 'price of...",
+        "url": "=https://dummyjson.com/products/search?q={{ $fromAI(\"query\") }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.4,
+      "position": [
+        368,
+        208
+      ],
+      "id": "4c44fdf2-34f6-415c-bd1f-4fa65ce8374b",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "description": "currency_converter_and_calculator\nCRITICAL: Always use this tool for ANY currency conversion from USD to RUB and for ANY mathematical calculations. Never perform math or currency conversion yourself. If you have a price in USD, you MUST pass it to this tool to get the RUB value.\ninput_data = _input.all()[0].json\n\nprice_usd = input_data.get('price', 0)\nprice_rub = round(price_usd * 95)\n\nreturn {\n    \"product\": input_data.get('title', 'Товар'),\n    \"price_usd\": price_usd,\n    \"price_rub\": price_rub\n}",
+        "language": "python",
+        "pythonCode": "try:\n    text = _query\n    if '\"price\":' in text:\n        text = text.split('\"price\":')[1]\n        text = text.split(',')[0].split('}')[0]\n    clean_price = \"\".join(c for c in text if c.isdigit() or c == '.')\n    \n    usd_value = float(clean_price)\n    rub_value = round(usd_value * 95)\n    \n    return str(rub_value)\n\nexcept Exception as e:\n    return \"Не удалось извлечь цену. Передано: \" + _query"
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        464,
+        304
+      ],
+      "id": "b9cdf357-9fd2-4f7e-9e87-0f48b5bafb25",
+      "name": "Code Tool"
+    },
+    {
+      "parameters": {
+        "modelName": "=models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        80,
+        208
+      ],
+      "id": "788cae58-52a4-4721-8201-8fc46c1a8199",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "xjXw6PcvGxE1DWBE",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        224,
+        208
+      ],
+      "id": "f82cd48f-a6fa-480d-9901-f1883be61a1e",
+      "name": "Postgres Chat Memory",
+      "credentials": {
+        "postgres": {
+          "id": "a0rSSjApeEGjbocH",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "price_log",
+          "mode": "list",
+          "cachedResultName": "price_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "price_usd": "={{ $json.output.split('USD:')[1].match(/\\d+(\\.\\d+)?/)[0] }}",
+            "price_rub": "={{ $json.output.split('RUB:')[1].match(/\\d+/)[0] }}",
+            "product_name": "={{ $json.output.split('стоит')[0].replace('Я нашел, что ', '').trim() }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "product_name",
+              "displayName": "product_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "price_usd",
+              "displayName": "price_usd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "price_rub",
+              "displayName": "price_rub",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        800,
+        -112
+      ],
+      "id": "56160c8c-3123-4ad7-84a2-a426d5a14c1f",
+      "name": "Insert rows in a table",
+      "credentials": {
+        "postgres": {
+          "id": "a0rSSjApeEGjbocH",
+          "name": "Postgres account"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.output }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        816,
+        80
+      ],
+      "id": "def55698-6ce4-490f-a12a-e030a48868c9",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Используй эту тулзу, чтобы узнать, какие цены на товар уже есть в нашей базе данных. Полезно, когда пользователь спрашивает: 'А почем мы раньше находили айфоны?",
+        "operation": "select",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "price_log",
+          "mode": "list",
+          "cachedResultName": "price_log"
+        },
+        "where": {
+          "values": [
+            {
+              "column": "brand",
+              "condition": "=LIKE",
+              "value": "=%{{ $fromAI('values0_Value').toLowerCase() }}%"
+            }
+          ]
+        },
+        "sort": {
+          "values": [
+            {
+              "column": "created_at",
+              "direction": "DESC"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.6,
+      "position": [
+        576,
+        208
+      ],
+      "id": "12e0f8ce-bc94-4672-8946-0ddb13488002",
+      "name": "Select rows from a table in Postgres",
+      "credentials": {
+        "postgres": {
+          "id": "a0rSSjApeEGjbocH",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Используй эту тулзу когда ты нашел цену для товара который пользователь запросил\nСтрогий JSON-объект. Формат: {\"name\": \"string\", \"price_usd\": number, \"price_rub\": number}. Только значения, без лишнего текста и без лишних полей.",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "price_log",
+          "mode": "list",
+          "cachedResultName": "price_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "price_usd": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('price_usd', ``, 'number') }}",
+            "price_rub": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('price_rub', ``, 'number') }}",
+            "product_name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('product_name', ``, 'string') }}",
+            "brand": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('brand', ``, 'string') }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "product_name",
+              "displayName": "product_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "price_usd",
+              "displayName": "price_usd",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "price_rub",
+              "displayName": "price_rub",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "brand",
+              "displayName": "brand",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.6,
+      "position": [
+        816,
+        304
+      ],
+      "id": "1c2f8c02-7da9-42e7-9a10-5ae96418e209",
+      "name": "Insert rows in a table in Postgres",
+      "credentials": {
+        "postgres": {
+          "id": "a0rSSjApeEGjbocH",
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code Tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select rows from a table in Postgres": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert rows in a table in Postgres": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "b1495088-b2c5-4c33-8167-36be77ad6bf5",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "dc0071cc3143e6f3bc8a9e6f095f956df8aed2422b73566c4a065cc8fc0bc2a4"
+  },
+  "id": "NZR35bYbOZofEWFv",
+  "tags": []
+}
