@@ -13,7 +13,6 @@ services:
       - N8N_PORT=5678
       - N8N_PROTOCOL=http
       - N8N_ENCRYPTION_KEY=super-secret-key
-    # В команде используем «чистое» имя без скобок
     entrypoint: /bin/sh -c "n8n import:workflow --input=/home/node/workflow.json && n8n start"
 
 volumes:
